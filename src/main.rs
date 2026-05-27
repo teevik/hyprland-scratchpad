@@ -11,10 +11,10 @@ use commands::toggle_exec::ToggleExecCommand;
 #[command(author, version, about, long_about = None)]
 enum Command {
     ToggleExec(ToggleExecCommand),
-    List(ListCommand),
-    Kill(KillCommand),
-    KillAll(KillAllCommand),
-    CloseCurrent(CloseCurrentCommand),
+    // List(ListCommand),
+    // Kill(KillCommand),
+    // KillAll(KillAllCommand),
+    // CloseCurrent(CloseCurrentCommand),
 }
 
 fn main() -> anyhow::Result<()> {
@@ -22,9 +22,9 @@ fn main() -> anyhow::Result<()> {
 
     match command {
         Command::ToggleExec(toggle_exec_command) => toggle_exec_command.run(),
-        Command::List(list_command) => list_command.run(),
-        Command::Kill(kill_command) => kill_command.run(),
-        Command::KillAll(kill_all_command) => kill_all_command.run(),
-        Command::CloseCurrent(close_current_command) => close_current_command.run(),
+        // Command::List(list_command) => list_command.run(),
+        // Command::Kill(kill_command) => kill_command.run(),
+        // Command::KillAll(kill_all_command) => kill_all_command.run(),
+        // Command::CloseCurrent(close_current_command) => close_current_command.run(),
     }
 }

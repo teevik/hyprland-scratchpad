@@ -1,11 +1,7 @@
 use clap::Args;
-use hyprland::data::{Clients, Workspaces};
-use hyprland::dispatch::{
-    Dispatch, DispatchType, WindowIdentifier, WorkspaceIdentifierWithSpecial,
-};
+use hyprland::data::Workspaces;
+use hyprland::dispatch_new::Dispatch;
 use hyprland::prelude::*;
-use hyprland::shared::Address;
-use std::collections::HashSet;
 use std::thread;
 use std::time::Duration;
 
@@ -43,39 +39,11 @@ impl ToggleExecCommand {
             .any(|workspace| workspace.name == target_workspace_name);
 
         if !workspace_is_spawned {
-            // HACK: Workaround for exec rules not working reliably in Hyprland 0.53, https://github.com/hyprwm/Hyprland/discussions/12769
-            // Instead of using [workspace X] rules, we spawn the window normally and move it to the special workspace by address.
-
-            // Get existing window addresses before spawning
-            let existing_addresses: HashSet<Address> =
-                Clients::get()?.iter().map(|c| c.address.clone()).collect();
-
-            // Spawn the window normally
-            Dispatch::call(DispatchType::Exec(&exec))?;
-
-            // Wait for the new window to appear and get its address
-            let mut new_window_address: Option<Address> = None;
-            for _ in 0..max_retries {
-                thread::sleep(TIMEOUT);
-
-                let clients = Clients::get()?;
-                // Find the new window by comparing with existing addresses
-                if let Some(new_client) = clients
-                    .iter()
-                    .find(|c| !existing_addresses.contains(&c.address))
-                {
-                    new_window_address = Some(new_client.address.clone());
-                    break;
-                }
-            }
-
-            // Move the specific new window to the special workspace
-            if let Some(address) = new_window_address {
-                Dispatch::call(DispatchType::MoveToWorkspaceSilent(
-                    WorkspaceIdentifierWithSpecial::Special(Some(&name)),
-                    Some(WindowIdentifier::Address(address)),
-                ))?;
-            }
+            dispatch_lua(format!(
+                "hl.dsp.exec_cmd({}, {{ workspace = {} }})",
+                lua_string(&exec),
+                lua_string(&target_workspace_name)
+            ))?;
 
             // Wait for the workspace to be created
             for _ in 0..max_retries {
@@ -92,8 +60,35 @@ impl ToggleExecCommand {
             }
         }
 
-        Dispatch::call(DispatchType::ToggleSpecialWorkspace(Some(name)))?;
+        dispatch_lua(format!(
+            "hl.dsp.workspace.toggle_special({})",
+            lua_string(&name)
+        ))?;
 
         Ok(())
     }
+}
+
+fn dispatch_lua(dispatcher: String) -> anyhow::Result<()> {
+    Dispatch::Unimplemented(dispatcher).apply()?;
+    Ok(())
+}
+
+fn lua_string(value: &str) -> String {
+    let mut escaped = String::with_capacity(value.len() + 2);
+    escaped.push('"');
+
+    for ch in value.chars() {
+        match ch {
+            '\\' => escaped.push_str("\\\\"),
+            '"' => escaped.push_str("\\\""),
+            '\n' => escaped.push_str("\\n"),
+            '\r' => escaped.push_str("\\r"),
+            '\t' => escaped.push_str("\\t"),
+            _ => escaped.push(ch),
+        }
+    }
+
+    escaped.push('"');
+    escaped
 }

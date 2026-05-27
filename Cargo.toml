@@ -4,6 +4,6 @@ version = "0.1.0"
 edition = "2021"
 
 [dependencies]
-hyprland = "0.4.0-beta.3"
+hyprland = { git = "https://github.com/H3rmt/hyprland-rs.git", branch = "lua", features = ["lua"] }
 clap = { version = "4.5.53", features = ["derive"] }
 anyhow = "1.0.100"
