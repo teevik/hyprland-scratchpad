@@ -1,5 +1,5 @@
 use clap::Args;
-use hyprland::data::Workspaces;
+use hyprland::data::{Clients, Workspaces};
 use hyprland::dispatch_new::Dispatch;
 use hyprland::prelude::*;
 use std::thread;
@@ -16,12 +16,16 @@ pub struct ToggleExecCommand {
     #[arg(short, long)]
     exec: String,
 
-    /// The amount of retries for trying to toggle the special workspace, runs with a 100ms interval
+    /// The amount of 100ms retries to wait for a spawned workspace to appear and settle
     #[arg(long, default_value_t = 30)]
     max_retries: u32,
+
+    /// The amount of consecutive 100ms checks where the spawned workspace's windows must be unchanged
+    #[arg(long, default_value_t = 5)]
+    settle_retries: u32,
 }
 
-const TIMEOUT: Duration = Duration::from_millis(100);
+const POLL_INTERVAL: Duration = Duration::from_millis(100);
 
 impl ToggleExecCommand {
     pub fn run(self) -> anyhow::Result<()> {
@@ -29,6 +33,7 @@ impl ToggleExecCommand {
             name,
             exec,
             max_retries,
+            settle_retries,
         } = self;
 
         let target_workspace_name = format!("special:{name}");
@@ -45,19 +50,7 @@ impl ToggleExecCommand {
                 lua_string(&target_workspace_name)
             ))?;
 
-            // Wait for the workspace to be created
-            for _ in 0..max_retries {
-                thread::sleep(TIMEOUT);
-
-                let workspaces = Workspaces::get()?;
-                let is_spawned = workspaces
-                    .iter()
-                    .any(|workspace| workspace.name == target_workspace_name);
-
-                if is_spawned {
-                    break;
-                }
-            }
+            wait_for_workspace_to_settle(&target_workspace_name, max_retries, settle_retries)?;
         }
 
         dispatch_lua(format!(
@@ -66,6 +59,64 @@ impl ToggleExecCommand {
         ))?;
 
         Ok(())
+    }
+}
+
+fn wait_for_workspace_to_settle(
+    target_workspace_name: &str,
+    max_retries: u32,
+    settle_retries: u32,
+) -> anyhow::Result<()> {
+    let required_stable_retries = settle_retries.max(1);
+    let mut settler = WorkspaceSettler::default();
+
+    for _ in 0..max_retries {
+        thread::sleep(POLL_INTERVAL);
+
+        let snapshot = workspace_client_snapshot(target_workspace_name)?;
+
+        if settler.update(snapshot, required_stable_retries) {
+            break;
+        }
+    }
+
+    Ok(())
+}
+
+fn workspace_client_snapshot(target_workspace_name: &str) -> anyhow::Result<Vec<String>> {
+    let mut clients = Clients::get()?
+        .into_iter()
+        .filter(|client| client.workspace.name == target_workspace_name)
+        .map(|client| client.address.to_string())
+        .collect::<Vec<_>>();
+
+    clients.sort();
+
+    Ok(clients)
+}
+
+#[derive(Default)]
+struct WorkspaceSettler {
+    last_snapshot: Vec<String>,
+    stable_retries: u32,
+}
+
+impl WorkspaceSettler {
+    fn update(&mut self, snapshot: Vec<String>, required_stable_retries: u32) -> bool {
+        if snapshot.is_empty() {
+            self.last_snapshot.clear();
+            self.stable_retries = 0;
+            return false;
+        }
+
+        if snapshot == self.last_snapshot {
+            self.stable_retries += 1;
+        } else {
+            self.last_snapshot = snapshot;
+            self.stable_retries = 1;
+        }
+
+        self.stable_retries >= required_stable_retries
     }
 }
 
@@ -91,4 +142,37 @@ fn lua_string(value: &str) -> String {
 
     escaped.push('"');
     escaped
+}
+
+#[cfg(test)]
+mod tests {
+    use super::WorkspaceSettler;
+
+    #[test]
+    fn waits_until_client_snapshot_is_stable() {
+        let mut settler = WorkspaceSettler::default();
+
+        assert!(!settler.update(vec!["launcher".to_string()], 3));
+        assert!(!settler.update(vec!["launcher".to_string()], 3));
+        assert!(settler.update(vec!["launcher".to_string()], 3));
+    }
+
+    #[test]
+    fn transient_window_resets_stability() {
+        let mut settler = WorkspaceSettler::default();
+
+        assert!(!settler.update(vec!["launcher".to_string()], 3));
+        assert!(!settler.update(vec!["real".to_string()], 3));
+        assert!(!settler.update(vec!["real".to_string()], 3));
+        assert!(settler.update(vec!["real".to_string()], 3));
+    }
+
+    #[test]
+    fn empty_snapshot_never_settles() {
+        let mut settler = WorkspaceSettler::default();
+
+        assert!(!settler.update(vec!["window".to_string()], 2));
+        assert!(!settler.update(Vec::new(), 2));
+        assert!(!settler.update(Vec::new(), 2));
+    }
 }
