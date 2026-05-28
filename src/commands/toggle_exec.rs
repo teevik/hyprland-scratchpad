@@ -1,5 +1,5 @@
 use clap::Args;
-use hyprland::data::{Clients, Workspaces};
+use hyprland::data::{Clients, Monitors, Workspaces};
 use hyprland::dispatch_new::Dispatch;
 use hyprland::prelude::*;
 use std::thread;
@@ -42,8 +42,9 @@ impl ToggleExecCommand {
         let workspace_is_spawned = workspaces
             .iter()
             .any(|workspace| workspace.name == target_workspace_name);
+        let spawned_workspace = !workspace_is_spawned;
 
-        if !workspace_is_spawned {
+        if spawned_workspace {
             dispatch_lua(format!(
                 "hl.dsp.exec_cmd({}, {{ workspace = {} }})",
                 lua_string(&exec),
@@ -53,13 +54,28 @@ impl ToggleExecCommand {
             wait_for_workspace_to_settle(&target_workspace_name, max_retries, settle_retries)?;
         }
 
-        dispatch_lua(format!(
-            "hl.dsp.workspace.toggle_special({})",
-            lua_string(&name)
-        ))?;
+        let special_workspace_is_visible =
+            spawned_workspace && special_workspace_is_visible(&target_workspace_name)?;
+
+        if should_toggle_special(spawned_workspace, special_workspace_is_visible) {
+            dispatch_lua(format!(
+                "hl.dsp.workspace.toggle_special({})",
+                lua_string(&name)
+            ))?;
+        }
 
         Ok(())
     }
+}
+
+fn should_toggle_special(spawned_workspace: bool, special_workspace_is_visible: bool) -> bool {
+    !spawned_workspace || !special_workspace_is_visible
+}
+
+fn special_workspace_is_visible(target_workspace_name: &str) -> anyhow::Result<bool> {
+    Ok(Monitors::get()?
+        .iter()
+        .any(|monitor| monitor.special_workspace.name == target_workspace_name))
 }
 
 fn wait_for_workspace_to_settle(
@@ -146,7 +162,22 @@ fn lua_string(value: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::WorkspaceSettler;
+    use super::{should_toggle_special, WorkspaceSettler};
+
+    #[test]
+    fn toggles_existing_workspace_even_when_visible() {
+        assert!(should_toggle_special(false, true));
+    }
+
+    #[test]
+    fn does_not_toggle_new_workspace_when_hyprland_already_showed_it() {
+        assert!(!should_toggle_special(true, true));
+    }
+
+    #[test]
+    fn toggles_new_workspace_when_spawn_did_not_show_it() {
+        assert!(should_toggle_special(true, false));
+    }
 
     #[test]
     fn waits_until_client_snapshot_is_stable() {
