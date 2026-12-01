@@ -1,7 +1,6 @@
 use clap::Args;
-use hyprland::data::{Clients, Monitors, Workspaces};
+use crate::hyprctl;
 use hyprland::dispatch_new::Dispatch;
-use hyprland::prelude::*;
 use std::thread;
 use std::time::Duration;
 
@@ -38,7 +37,7 @@ impl ToggleExecCommand {
 
         let target_workspace_name = format!("special:{name}");
 
-        let workspaces = Workspaces::get()?;
+        let workspaces = hyprctl::workspaces()?;
         let workspace_is_spawned = workspaces
             .iter()
             .any(|workspace| workspace.name == target_workspace_name);
@@ -73,7 +72,7 @@ fn should_toggle_special(spawned_workspace: bool, special_workspace_is_visible: 
 }
 
 fn special_workspace_is_visible(target_workspace_name: &str) -> anyhow::Result<bool> {
-    Ok(Monitors::get()?
+    Ok(hyprctl::monitors()?
         .iter()
         .any(|monitor| monitor.special_workspace.name == target_workspace_name))
 }
@@ -100,10 +99,10 @@ fn wait_for_workspace_to_settle(
 }
 
 fn workspace_client_snapshot(target_workspace_name: &str) -> anyhow::Result<Vec<String>> {
-    let mut clients = Clients::get()?
+    let mut clients = hyprctl::clients()?
         .into_iter()
         .filter(|client| client.workspace.name == target_workspace_name)
-        .map(|client| client.address.to_string())
+        .map(|client| client.address)
         .collect::<Vec<_>>();
 
     clients.sort();

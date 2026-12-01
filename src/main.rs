@@ -1,4 +1,5 @@
 mod commands;
+mod hyprctl;
 
 use crate::commands::close_current::CloseCurrentCommand;
 use clap::Parser;
